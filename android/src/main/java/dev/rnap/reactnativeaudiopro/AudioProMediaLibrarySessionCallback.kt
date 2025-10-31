@@ -17,25 +17,9 @@ import com.google.common.util.concurrent.ListenableFuture
 @UnstableApi
 open class AudioProMediaLibrarySessionCallback : MediaLibraryService.MediaLibrarySession.Callback {
 
-	private val nextButton = CommandButton.Builder(CommandButton.ICON_NEXT)
-		.setDisplayName("Next")
-		.setSessionCommand(
-			SessionCommand(
-				CUSTOM_COMMAND_NEXT,
-				Bundle.EMPTY
-			)
-		)
-		.build()
-
-	private val prevButton = CommandButton.Builder(CommandButton.ICON_PREVIOUS)
-		.setDisplayName("Previous")
-		.setSessionCommand(
-			SessionCommand(
-				CUSTOM_COMMAND_PREV,
-				Bundle.EMPTY
-			)
-		)
-		.build()
+	// Note: We don't use CommandButtons for next/prev because ICON_NEXT/ICON_PREVIOUS
+	// are standard player controls that Media3 intercepts and routes to player methods.
+	// Instead, we handle them via AudioProForwardingPlayer.seekToNextMediaItem/seekToPreviousMediaItem
 
 	private val skipForwardButton = CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD)
 		.setDisplayName("Skip Forward")
@@ -60,16 +44,11 @@ open class AudioProMediaLibrarySessionCallback : MediaLibraryService.MediaLibrar
 	private fun getCommandButtons(): List<CommandButton> {
 		val buttons = mutableListOf<CommandButton>()
 
-		// Always provide 15-/30-second skip controls
-		buttons.add(skipBackwardButton)
-		buttons.add(skipForwardButton)
-
-		if (AudioProController.settingShowNextPrevControls) {
-			AudioProController.log("Next/Prev controls are enabled")
-			buttons.add(nextButton)
-			buttons.add(prevButton)
-		} else {
-			AudioProController.log("Next/Prev controls are disabled")
+		// Only add skip forward/backward when enabled
+		// Next/Prev are handled by player commands, not custom command buttons
+		if (AudioProController.settingShowSkipControls) {
+			buttons.add(skipBackwardButton)
+			buttons.add(skipForwardButton)
 		}
 
 		return buttons
@@ -90,17 +69,12 @@ open class AudioProMediaLibrarySessionCallback : MediaLibraryService.MediaLibrar
 	val mediaNotificationSessionCommands
 		get() = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
 			.also { builder ->
-				// Add custom commands based on settings
-				if (AudioProController.settingShowNextPrevControls) {
-					// Add next and previous commands
-					builder.add(SessionCommand(CUSTOM_COMMAND_NEXT, Bundle.EMPTY))
-					builder.add(SessionCommand(CUSTOM_COMMAND_PREV, Bundle.EMPTY))
-				} else if (AudioProController.settingShowSkipControls) {
-					// Add skip forward and skip backward commands
+				// Only add skip forward/backward custom commands
+				// Next/Prev are handled via player commands (COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+				if (AudioProController.settingShowSkipControls) {
 					builder.add(SessionCommand(CUSTOM_COMMAND_SKIP_FORWARD, Bundle.EMPTY))
 					builder.add(SessionCommand(CUSTOM_COMMAND_SKIP_BACKWARD, Bundle.EMPTY))
 				}
-				// If both settings are false, no custom commands are added, only default commands
 			}
 			.build()
 
@@ -109,9 +83,34 @@ open class AudioProMediaLibrarySessionCallback : MediaLibraryService.MediaLibrar
 		session: MediaSession,
 		controller: MediaSession.ControllerInfo,
 	): MediaSession.ConnectionResult {
+		val buttons = getCommandButtons()
+		android.util.Log.d("AudioProCallback", "onConnect: Registering ${buttons.size} buttons")
+		buttons.forEachIndexed { index, button ->
+			android.util.Log.d("AudioProCallback", "  Button $index: icon=${button.icon}, sessionCommand=${button.sessionCommand?.customAction}")
+		}
+
+		// Configure available player commands
+		val playerCommands = session.player.availableCommands.buildUpon()
+
+		if (AudioProController.settingShowNextPrevControls) {
+			// Add all next/prev commands - these will be handled by AudioProForwardingPlayer
+			// The notification will call seekToPrevious/seekToNext which we intercept
+			playerCommands.add(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+			playerCommands.add(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+			playerCommands.add(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT)
+			playerCommands.add(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS)
+			android.util.Log.d("AudioProCallback", "Added all SEEK_TO_NEXT/PREVIOUS commands for interception")
+		} else {
+			playerCommands.remove(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+			playerCommands.remove(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+			playerCommands.remove(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT)
+			playerCommands.remove(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS)
+		}
+
 		return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
 			.setAvailableSessionCommands(mediaNotificationSessionCommands)
-			.setMediaButtonPreferences(getCommandButtons())
+			.setAvailablePlayerCommands(playerCommands.build())
+			.setMediaButtonPreferences(buttons)
 			.build()
 	}
 
@@ -122,28 +121,35 @@ open class AudioProMediaLibrarySessionCallback : MediaLibraryService.MediaLibrar
 		customCommand: SessionCommand,
 		args: Bundle,
 	): ListenableFuture<SessionResult> {
+		android.util.Log.d("AudioProCallback", "onCustomCommand called: ${customCommand.customAction}")
+
 		when (customCommand.customAction) {
 			CUSTOM_COMMAND_NEXT -> {
+				android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_NEXT - emitting REMOTE_NEXT")
 				AudioProController.emitNext()
 				return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
 			}
 
 			CUSTOM_COMMAND_PREV -> {
+				android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_PREV - emitting REMOTE_PREV")
 				AudioProController.emitPrev()
 				return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
 			}
 
 			CUSTOM_COMMAND_SKIP_FORWARD -> {
+				android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_SKIP_FORWARD")
 				AudioProController.seekForward(AudioProController.settingSkipIntervalMs)
 				return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
 			}
 
 			CUSTOM_COMMAND_SKIP_BACKWARD -> {
+				android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_SKIP_BACKWARD")
 				AudioProController.seekBack(AudioProController.settingSkipIntervalMs)
 				return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
 			}
 		}
 
+		android.util.Log.w("AudioProCallback", "onCustomCommand: Unknown command ${customCommand.customAction}")
 		return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
 	}
 

@@ -208,7 +208,7 @@ open class AudioProPlaybackService : MediaLibraryService() {
 		val mediaSourceFactory = DefaultMediaSourceFactory(applicationContext)
 			.setDataSourceFactory(dataSourceFactory)
 
-		val player =
+		val exoPlayer =
 			ExoPlayer.Builder(this)
 				.setMediaSourceFactory(mediaSourceFactory)
 				.setAudioAttributes(
@@ -219,9 +219,12 @@ open class AudioProPlaybackService : MediaLibraryService() {
 					/* handleAudioFocus = */ true
 				)
 				.build()
-		player.setHandleAudioBecomingNoisy(true)
-		player.repeatMode = Player.REPEAT_MODE_OFF
-		player.addAnalyticsListener(EventLogger())
+		exoPlayer.setHandleAudioBecomingNoisy(true)
+		exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
+		exoPlayer.addAnalyticsListener(EventLogger())
+
+		// Wrap player to override hasNextMediaItem/hasPreviousMediaItem so buttons work with single track
+		val player = AudioProForwardingPlayer(exoPlayer)
 
 		mediaLibrarySession =
 			MediaLibrarySession.Builder(this, player, createLibrarySessionCallback())
