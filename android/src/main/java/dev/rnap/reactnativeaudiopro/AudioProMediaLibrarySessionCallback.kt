@@ -12,6 +12,9 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /** A [MediaLibraryService.MediaLibrarySession.Callback] implementation. */
 @UnstableApi
@@ -138,13 +141,17 @@ open class AudioProMediaLibrarySessionCallback : MediaLibraryService.MediaLibrar
 
 			CUSTOM_COMMAND_SKIP_FORWARD -> {
 				android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_SKIP_FORWARD")
-				AudioProController.seekForward(AudioProController.settingSkipIntervalMs)
+				CoroutineScope(Dispatchers.Main).launch {
+					AudioProController.seekForward(AudioProController.settingSkipIntervalMs)
+				}
 				return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
 			}
 
 			CUSTOM_COMMAND_SKIP_BACKWARD -> {
 				android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_SKIP_BACKWARD")
-				AudioProController.seekBack(AudioProController.settingSkipIntervalMs)
+				CoroutineScope(Dispatchers.Main).launch {
+					AudioProController.seekBack(AudioProController.settingSkipIntervalMs)
+				}
 				return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
 			}
 		}

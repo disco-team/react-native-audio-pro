@@ -21,6 +21,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.guava.await
 
 object AudioProController {
@@ -458,10 +459,21 @@ object AudioProController {
 	}
 
 
-	fun seekTo(position: Long) {
-		ensureSession()
-		runOnUiThread {
-			val dur = enginerBrowser?.duration ?: 0L
+	suspend fun seekTo(position: Long) {
+		// Ensure session is ready before seeking
+		if (enginerBrowser == null) {
+			internalPrepareSession()
+		}
+
+		// Use withContext instead of runOnUiThread to properly suspend
+		withContext(Dispatchers.Main) {
+			if (enginerBrowser == null) {
+				log("Cannot seek: MediaBrowser not ready")
+				emitError("Cannot seek: player not initialized", -1, "seekTo() - browser null")
+				return@withContext
+			}
+
+			val dur = enginerBrowser!!.duration
 			val validPosition = when {
 				position < 0 -> 0L
 				position > dur -> dur
@@ -475,30 +487,93 @@ object AudioProController {
 			stopProgressTimer()
 
 			log("Seeking to position: $validPosition")
-			enginerBrowser?.seekTo(validPosition)
+
+			// For MediaBrowser/MediaController, we need to use seekTo with mediaItemIndex
+			// seekTo(position) alone doesn't work - we need seekTo(mediaItemIndex, position)
+			val currentMediaItemIndex = enginerBrowser!!.currentMediaItemIndex
+			enginerBrowser!!.seekTo(currentMediaItemIndex, validPosition)
 
 			// SEEK_COMPLETE will be emitted in onPositionDiscontinuity
 		}
 	}
 
-	fun seekForward(amount: Long) {
-		runOnUiThread {
-			val current = enginerBrowser?.currentPosition ?: 0L
-			val dur = enginerBrowser?.duration ?: 0L
+	suspend fun seekForward(amount: Long) {
+		// Ensure session is ready before seeking
+		if (enginerBrowser == null) {
+			internalPrepareSession()
+		}
+
+		// Use withContext instead of runOnUiThread to properly suspend
+		withContext(Dispatchers.Main) {
+			if (enginerBrowser == null) {
+				log("Cannot seek forward: MediaBrowser not ready")
+				emitError("Cannot seek forward: player not initialized", -1, "seekForward() - browser null")
+				return@withContext
+			}
+
+			val current = enginerBrowser!!.currentPosition
+			val dur = enginerBrowser!!.duration
 			val newPos = (current + amount).coerceAtMost(dur)
 
 			log("Seeking forward to position: $newPos")
-			seekTo(newPos)
+
+			val validPosition = when {
+				newPos < 0 -> 0L
+				newPos > dur -> dur
+				else -> newPos
+			}
+
+			// Set pending seek position
+			flowPendingSeekPosition = validPosition
+
+			// Stop progress timer during seek
+			stopProgressTimer()
+
+			// For MediaBrowser/MediaController, we need to use seekTo with mediaItemIndex
+			val currentMediaItemIndex = enginerBrowser!!.currentMediaItemIndex
+			enginerBrowser!!.seekTo(currentMediaItemIndex, validPosition)
+
+			// SEEK_COMPLETE will be emitted in onPositionDiscontinuity
 		}
 	}
 
-	fun seekBack(amount: Long) {
-		runOnUiThread {
-			val current = enginerBrowser?.currentPosition ?: 0L
+	suspend fun seekBack(amount: Long) {
+		// Ensure session is ready before seeking
+		if (enginerBrowser == null) {
+			internalPrepareSession()
+		}
+
+		// Use withContext instead of runOnUiThread to properly suspend
+		withContext(Dispatchers.Main) {
+			if (enginerBrowser == null) {
+				log("Cannot seek back: MediaBrowser not ready")
+				emitError("Cannot seek back: player not initialized", -1, "seekBack() - browser null")
+				return@withContext
+			}
+
+			val current = enginerBrowser!!.currentPosition
+			val dur = enginerBrowser!!.duration
 			val newPos = (current - amount).coerceAtLeast(0L)
 
 			log("Seeking back to position: $newPos")
-			seekTo(newPos)
+
+			val validPosition = when {
+				newPos < 0 -> 0L
+				newPos > dur -> dur
+				else -> newPos
+			}
+
+			// Set pending seek position
+			flowPendingSeekPosition = validPosition
+
+			// Stop progress timer during seek
+			stopProgressTimer()
+
+			// For MediaBrowser/MediaController, we need to use seekTo with mediaItemIndex
+			val currentMediaItemIndex = enginerBrowser!!.currentMediaItemIndex
+			enginerBrowser!!.seekTo(currentMediaItemIndex, validPosition)
+
+			// SEEK_COMPLETE will be emitted in onPositionDiscontinuity
 		}
 	}
 

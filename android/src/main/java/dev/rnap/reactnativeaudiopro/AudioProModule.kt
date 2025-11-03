@@ -69,17 +69,26 @@ class AudioProModule(private val reactContext: ReactApplicationContext) :
 
 	@ReactMethod
 	fun seekTo(position: Double) {
-		AudioProController.seekTo(position.toLong())
+		// Launch coroutine to call suspend function - it handles Main thread switching via withContext
+		CoroutineScope(Dispatchers.Default).launch {
+			AudioProController.seekTo(position.toLong())
+		}
 	}
 
 	@ReactMethod
 	fun seekForward(amount: Double) {
-		AudioProController.seekForward(amount.toLong())
+		// Launch coroutine to call suspend function - it handles Main thread switching via withContext
+		CoroutineScope(Dispatchers.Default).launch {
+			AudioProController.seekForward(amount.toLong())
+		}
 	}
 
 	@ReactMethod
 	fun seekBack(amount: Double) {
-		AudioProController.seekBack(amount.toLong())
+		// Launch coroutine to call suspend function - it handles Main thread switching via withContext
+		CoroutineScope(Dispatchers.Default).launch {
+			AudioProController.seekBack(amount.toLong())
+		}
 	}
 
 	@ReactMethod
