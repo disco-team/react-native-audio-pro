@@ -140,17 +140,27 @@ open class AudioProMediaLibrarySessionCallback : MediaLibraryService.MediaLibrar
 			}
 
 			CUSTOM_COMMAND_SKIP_FORWARD -> {
-				android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_SKIP_FORWARD")
+				android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_SKIP_FORWARD - skipInterval=${AudioProController.settingSkipIntervalMs}")
 				CoroutineScope(Dispatchers.Main).launch {
-					AudioProController.seekForward(AudioProController.settingSkipIntervalMs)
+					try {
+						AudioProController.seekForward(AudioProController.settingSkipIntervalMs, isRemote = true)
+						android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_SKIP_FORWARD - seek completed")
+					} catch (e: Exception) {
+						android.util.Log.e("AudioProCallback", "CUSTOM_COMMAND_SKIP_FORWARD - error: ${e.message}", e)
+					}
 				}
 				return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
 			}
 
 			CUSTOM_COMMAND_SKIP_BACKWARD -> {
-				android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_SKIP_BACKWARD")
+				android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_SKIP_BACKWARD - skipInterval=${AudioProController.settingSkipIntervalMs}")
 				CoroutineScope(Dispatchers.Main).launch {
-					AudioProController.seekBack(AudioProController.settingSkipIntervalMs)
+					try {
+						AudioProController.seekBack(AudioProController.settingSkipIntervalMs, isRemote = true)
+						android.util.Log.d("AudioProCallback", "CUSTOM_COMMAND_SKIP_BACKWARD - seek completed")
+					} catch (e: Exception) {
+						android.util.Log.e("AudioProCallback", "CUSTOM_COMMAND_SKIP_BACKWARD - error: ${e.message}", e)
+					}
 				}
 				return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
 			}

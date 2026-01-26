@@ -36,6 +36,7 @@ class AudioProModule(private val reactContext: ReactApplicationContext) :
 
 		// Trigger sources for seek events
 		const val TRIGGER_SOURCE_USER = "USER"
+		const val TRIGGER_SOURCE_REMOTE = "REMOTE"
 		const val TRIGGER_SOURCE_SYSTEM = "SYSTEM"
 	}
 

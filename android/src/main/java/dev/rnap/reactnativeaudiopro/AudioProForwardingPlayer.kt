@@ -59,4 +59,22 @@ class AudioProForwardingPlayer(player: Player) : ForwardingPlayer(player) {
 		AudioProController.emitPrev("seekToPrevious from notification")
 		// Do NOT call super - we handle track changes in JavaScript
 	}
+
+	override fun seekTo(positionMs: Long) {
+		// Intercept seek from notification scrubbing to track it properly
+		android.util.Log.d("AudioProForwardingPlayer", "seekTo($positionMs) called from notification scrubbing")
+		// Mark this seek as remote so onPositionDiscontinuity can track it
+		AudioProController.markRemoteSeek(positionMs)
+		// Call super to let ExoPlayer handle the actual seek
+		super.seekTo(positionMs)
+	}
+
+	override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+		// Intercept seek from notification scrubbing (with media item index)
+		android.util.Log.d("AudioProForwardingPlayer", "seekTo(mediaItemIndex=$mediaItemIndex, positionMs=$positionMs) called from notification scrubbing")
+		// Mark this seek as remote so onPositionDiscontinuity can track it
+		AudioProController.markRemoteSeek(positionMs)
+		// Call super to let ExoPlayer handle the actual seek
+		super.seekTo(mediaItemIndex, positionMs)
+	}
 }

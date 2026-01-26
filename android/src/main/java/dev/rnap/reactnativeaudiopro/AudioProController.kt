@@ -40,6 +40,7 @@ object AudioProController {
 	private var flowLastEmittedState: String = ""
 	private var flowLastStateEmittedTimeMs: Long = 0L
 	private var flowPendingSeekPosition: Long? = null
+	private var flowPendingSeekIsRemote: Boolean = false
 
 	private var settingDebug: Boolean = false
 	private var settingDebugIncludesProgress: Boolean = false
@@ -459,122 +460,101 @@ object AudioProController {
 	}
 
 
-	suspend fun seekTo(position: Long) {
-		// Ensure session is ready before seeking
-		if (enginerBrowser == null) {
-			internalPrepareSession()
-		}
-
-		// Use withContext instead of runOnUiThread to properly suspend
+	suspend fun seekTo(position: Long, isRemote: Boolean = false) {
 		withContext(Dispatchers.Main) {
-			if (enginerBrowser == null) {
+			val browser = enginerBrowser ?: run {
 				log("Cannot seek: MediaBrowser not ready")
-				emitError("Cannot seek: player not initialized", -1, "seekTo() - browser null")
+				emitError("Cannot seek: player not initialized", -1, "seekTo()")
 				return@withContext
 			}
 
-			val dur = enginerBrowser!!.duration
-			val validPosition = when {
-				position < 0 -> 0L
-				position > dur -> dur
-				else -> position
-			}
+			val dur = browser.duration
+			val validPosition = position.coerceIn(0L, dur)
 
 			// Set pending seek position
 			flowPendingSeekPosition = validPosition
+			flowPendingSeekIsRemote = isRemote
 
 			// Stop progress timer during seek
 			stopProgressTimer()
 
-			log("Seeking to position: $validPosition")
+			log("Seeking to position: $validPosition (isRemote=$isRemote)")
 
 			// For MediaBrowser/MediaController, we need to use seekTo with mediaItemIndex
 			// seekTo(position) alone doesn't work - we need seekTo(mediaItemIndex, position)
-			val currentMediaItemIndex = enginerBrowser!!.currentMediaItemIndex
-			enginerBrowser!!.seekTo(currentMediaItemIndex, validPosition)
+			val currentMediaItemIndex = browser.currentMediaItemIndex
+			browser.seekTo(currentMediaItemIndex, validPosition)
 
 			// SEEK_COMPLETE will be emitted in onPositionDiscontinuity
 		}
 	}
 
-	suspend fun seekForward(amount: Long) {
-		// Ensure session is ready before seeking
-		if (enginerBrowser == null) {
-			internalPrepareSession()
-		}
-
-		// Use withContext instead of runOnUiThread to properly suspend
+	suspend fun seekForward(amount: Long, isRemote: Boolean = false) {
 		withContext(Dispatchers.Main) {
-			if (enginerBrowser == null) {
+			val browser = enginerBrowser ?: run {
 				log("Cannot seek forward: MediaBrowser not ready")
-				emitError("Cannot seek forward: player not initialized", -1, "seekForward() - browser null")
+				emitError("Cannot seek forward: player not initialized", -1, "seekForward()")
 				return@withContext
 			}
 
-			val current = enginerBrowser!!.currentPosition
-			val dur = enginerBrowser!!.duration
-			val newPos = (current + amount).coerceAtMost(dur)
+			val current = browser.currentPosition
+			val dur = browser.duration
+			val validPosition = (current + amount).coerceIn(0L, dur)
 
-			log("Seeking forward to position: $newPos")
-
-			val validPosition = when {
-				newPos < 0 -> 0L
-				newPos > dur -> dur
-				else -> newPos
-			}
+			log("Seeking forward to position: $validPosition (isRemote=$isRemote)")
 
 			// Set pending seek position
 			flowPendingSeekPosition = validPosition
+			flowPendingSeekIsRemote = isRemote
 
 			// Stop progress timer during seek
 			stopProgressTimer()
 
 			// For MediaBrowser/MediaController, we need to use seekTo with mediaItemIndex
-			val currentMediaItemIndex = enginerBrowser!!.currentMediaItemIndex
-			enginerBrowser!!.seekTo(currentMediaItemIndex, validPosition)
+			val currentMediaItemIndex = browser.currentMediaItemIndex
+			browser.seekTo(currentMediaItemIndex, validPosition)
 
 			// SEEK_COMPLETE will be emitted in onPositionDiscontinuity
 		}
 	}
 
-	suspend fun seekBack(amount: Long) {
-		// Ensure session is ready before seeking
-		if (enginerBrowser == null) {
-			internalPrepareSession()
-		}
-
-		// Use withContext instead of runOnUiThread to properly suspend
+	suspend fun seekBack(amount: Long, isRemote: Boolean = false) {
 		withContext(Dispatchers.Main) {
-			if (enginerBrowser == null) {
+			val browser = enginerBrowser ?: run {
 				log("Cannot seek back: MediaBrowser not ready")
-				emitError("Cannot seek back: player not initialized", -1, "seekBack() - browser null")
+				emitError("Cannot seek back: player not initialized", -1, "seekBack()")
 				return@withContext
 			}
 
-			val current = enginerBrowser!!.currentPosition
-			val dur = enginerBrowser!!.duration
-			val newPos = (current - amount).coerceAtLeast(0L)
+			val current = browser.currentPosition
+			val dur = browser.duration
+			val validPosition = (current - amount).coerceIn(0L, dur)
 
-			log("Seeking back to position: $newPos")
-
-			val validPosition = when {
-				newPos < 0 -> 0L
-				newPos > dur -> dur
-				else -> newPos
-			}
+			log("Seeking back to position: $validPosition (isRemote=$isRemote)")
 
 			// Set pending seek position
 			flowPendingSeekPosition = validPosition
+			flowPendingSeekIsRemote = isRemote
 
 			// Stop progress timer during seek
 			stopProgressTimer()
 
 			// For MediaBrowser/MediaController, we need to use seekTo with mediaItemIndex
-			val currentMediaItemIndex = enginerBrowser!!.currentMediaItemIndex
-			enginerBrowser!!.seekTo(currentMediaItemIndex, validPosition)
+			val currentMediaItemIndex = browser.currentMediaItemIndex
+			browser.seekTo(currentMediaItemIndex, validPosition)
 
 			// SEEK_COMPLETE will be emitted in onPositionDiscontinuity
 		}
+	}
+
+	/**
+	 * Marks a seek as remote (from notification scrubbing).
+	 * Called by AudioProForwardingPlayer when notification seek bar is used.
+	 */
+	fun markRemoteSeek(position: Long) {
+		flowPendingSeekPosition = position
+		flowPendingSeekIsRemote = true
+		log("markRemoteSeek: position=$position")
 	}
 
 	fun detachPlayerListener() {
@@ -734,15 +714,16 @@ object AudioProController {
 					log("Seek completed: position=${newPosition.positionMs}, reason=$reason")
 					val dur = enginerBrowser?.duration ?: 0L
 
-					val triggeredBy = if (flowPendingSeekPosition != null) {
-						AudioProModule.TRIGGER_SOURCE_USER
-					} else {
-						AudioProModule.TRIGGER_SOURCE_SYSTEM
+					val triggeredBy = when {
+						flowPendingSeekPosition != null && flowPendingSeekIsRemote -> AudioProModule.TRIGGER_SOURCE_REMOTE
+						flowPendingSeekPosition != null -> AudioProModule.TRIGGER_SOURCE_USER
+						else -> AudioProModule.TRIGGER_SOURCE_SYSTEM
 					}
 
 					// Determine position for user-initiated seeks
 					val pos = flowPendingSeekPosition ?: newPosition.positionMs
 					flowPendingSeekPosition = null
+					flowPendingSeekIsRemote = false
 
 					val payload = Arguments.createMap().apply {
 						putDouble("position", pos.toDouble())
@@ -757,7 +738,7 @@ object AudioProController {
 						"onPositionDiscontinuity(reason=$reason, triggeredBy=$triggeredBy)"
 					)
 
-					if (triggeredBy == AudioProModule.TRIGGER_SOURCE_USER) {
+					if (triggeredBy == AudioProModule.TRIGGER_SOURCE_USER || triggeredBy == AudioProModule.TRIGGER_SOURCE_REMOTE) {
 						startProgressTimer()
 					}
 				}
